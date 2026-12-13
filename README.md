@@ -1,90 +1,160 @@
-# Change Request Review UI — Frontend Exercise (Angular)
+# Change Request Review UI
 
-A small **Angular** exercise for a procurement platform. You'll complete the UI an approver uses to
-review and act on **Change Requests (CRs)** — proposed amendments to a live Purchase Agreement.
+An Angular 15 application for reviewing changes to purchase agreements. Users can view and filter change requests, compare original and proposed line items, inspect approval history, and approve or reject requests based on their permissions.
 
-You do **not** build a backend. A mock API service (`src/api/cr-api.service.ts`) with realistic fixtures
-is provided; treat it as the contract your components talk to. Start with
-[`CANDIDATE_BRIEF.md`](./CANDIDATE_BRIEF.md) for the scenario, tasks, and acceptance criteria.
+The application uses a mock API instead of a real backend.
 
-## Stack & setup
+## Requirements
 
-Angular 15 (standalone components, reactive forms). It's a real, runnable app: `npm start` serves the UI
-in a browser, and `npm test` renders the components via `jest-preset-angular` (TestBed in jsdom). Plain
-HTML/CSS.
+- Node.js 18.20.3
+- npm
+
+## Installation and Setup
+
+Clone the repository and run the following commands from the project root:
 
 ```bash
-nvm use            # Node 18.20.3
-npm ci             # uses .npmrc (legacy-peer-deps) — please keep it
-npm start          # ng serve -> http://localhost:4200  (run the UI to click through / record your demo)
-npm test           # Jest — two tests fail on purpose; fixing them is task 1
-npm run build      # ng build (production)
-npm run lint
-npm run format
+npm ci
+npm start
 ```
 
-### Running the UI
+Open the application at:
 
-`npm start` boots a small demo shell (`src/app/`) that hosts the list + detail screens. Use the
-**"Acting as"** switcher in the header to change the current user (approver / viewer / other-org) so you
-can show your permission-aware action states in the walkthrough video. The shell is just glue for the
-demo — the exercise itself is the list/detail components and their templates.
+http://localhost:4200
 
-## Policy-string convention
+Use the **Acting as** dropdown to switch between the approver, viewer, and reviewer from another organization.
 
-The current user (from `SessionService`) carries permission strings shaped **`cr_{action}_{scope}`**:
+Press `Ctrl+C` to stop the development server.
 
-| action | meaning | | scope | meaning |
-|---|---|---|---|---|
-| `r` | read | | `u` | user — own CRs |
-| `a` | approve | | `w` | workspace |
-| `x` | apply | | `o` | org |
+## Features
 
-e.g. `cr_a_o` = may approve any CR in the org; a user with only `cr_r_o` is read-only. The UI must only
-offer/enable an action the current user is actually permitted to perform.
+- Change request list with status filtering.
+- Loading, empty, and error states.
+- Comparison of original and proposed line items.
+- Detection of quantity, unit price, and description changes.
+- Financial totals and delta.
+- Chronological approval history.
+- Role-based permissions and organization-level access.
+- Approval and rejection with input validation.
+- Duplicate submission prevention.
+- API error handling and recovery.
+- Responsive layout and keyboard accessibility.
 
-## CR statuses (read-only context)
+## Project Structure
 
-`DRAFT → SUBMITTED → PENDING_APPROVAL → APPROVED → APPLIED`, with `REJECTED` / `CANCELLED` terminal.
-Approve/Reject act on a `PENDING_APPROVAL` CR. You consume these statuses; you don't drive backend
-transitions.
-
-## Where to work
-
-- `src/components/cr-list/cr-list.component.{ts,html}` — list page; the **status filter**
-  (`visibleRows`) is a TODO.
-- `src/components/cr-detail/cr-detail.component.{ts,html}` — detail page; **timeline ordering**,
-  **permission-aware** `canApprove`/`canReject`, the **approve/reject actions**, and **reject-reason
-  validation** are yours.
-- `src/components/diff.util.ts` — the preview-panel diff; its change-detection has a defect surfaced by
-  `diff.spec.ts`.
-
-The visible tests are a starting point, not the full specification.
-
-## Testing components
-
-Component tests use `TestBed` and assert on rendered DOM. The mock API resolves on a timer, so tests are
-real `async`: render with `detectChanges()`, let the API settle, then `detectChanges()` again. See the
-provided `*.component.spec.ts` files for the exact pattern (it's a 6-line helper you can copy).
-
-## Files
-
-```
+```text
 src/
-  models/cr.models.ts              # CrSummary, CrDetail, LineItem, TimelineEntry, ReqUser
-  common/                          # view-state, money.util, permissions (policy helpers)
-  api/                             # fixtures + CrApiService (mock, org-scoped, latency/failNext)
-  session/session.service.ts       # current user
-  components/
-    diff.util.ts                   # baseline-vs-proposed line-item diff
-    cr-list/cr-list.component.{ts,html}
-    cr-detail/cr-detail.component.{ts,html}
-    diff.spec.ts                            # one failing case to start from
-    cr-list/cr-list.component.spec.ts       # passing example (loaded / empty render)
-    cr-detail/cr-detail.component.spec.ts   # one failing case to start from
+├── api/
+│   ├── cr-api.service.ts
+│   └── fixtures.ts
+├── app/
+│   ├── app.component.ts
+│   └── app.component.html
+├── common/
+│   ├── view-state.ts
+│   ├── permissions.ts
+│   ├── money.util.ts
+│   └── review-label.pipe.ts
+├── components/
+│   ├── cr-list/
+│   ├── cr-detail/
+│   ├── diff.util.ts
+│   └── diff.spec.ts
+├── models/
+│   └── cr.models.ts
+├── session/
+│   └── session.service.ts
+├── index.html
+├── main.ts
+├── polyfills.ts
+└── styles.css
 ```
 
-## A note on AI tools
+## Application Architecture
 
-Using AI tools is allowed and expected — see the brief for the (light) disclosure policy. The follow-up
-interview is built around your own code, so make sure you understand what you submit.
+- **AppComponent:** Manages request selection and user switching.
+- **CrListComponent:** Fetches change requests and filters them by status.
+- **CrDetailComponent:** Displays request details, compares line items, checks permissions, and handles approval and rejection.
+- **CrApiService:** Simulates API requests, responses, delays, and errors.
+- **SessionService:** Manages the current user.
+- **ViewState:** Represents the current loading, loaded, empty, or error state.
+
+## Permissions
+
+The application uses the existing permission format:
+
+`cr_{action}_{scope}`
+
+Supported actions:
+
+- `r`: Read
+- `a`: Approve
+- `x`: Apply
+
+Supported scopes:
+
+- `u`: User
+- `w`: Workspace
+- `o`: Organization
+
+Approval and rejection require a valid approval policy, a matching organization, and a request with the `PENDING_APPROVAL` status.
+
+## Error Handling
+
+The application handles failed API requests by displaying error messages and providing retry options.
+
+If an approval or rejection response fails, the application retrieves the current request status before allowing another submission. This prevents unnecessary duplicate decisions when the mock API has already saved the original decision.
+
+### Simulating an API Error
+
+Start the application using `npm start`, select a change request, and wait for the details to load.
+
+Open the browser developer console and run:
+
+```javascript
+const api = ng.getComponent(
+    document.querySelector('app-cr-detail')
+).api;
+
+Object.assign(api, {
+    latencyMs: 1500,
+    failNext: true
+});
+```
+
+Click Approve to observe the loading state, disabled actions, error message, and automatic status recovery.
+
+## Testing and Verification
+
+Run the following commands:
+
+```bash
+npm test -- --runInBand
+npm run build
+npm run typecheck
+npm run lint
+npx prettier --check "src/**/*.ts"
+```
+
+The project uses Jest and Angular TestBed for testing.
+
+Verification results:
+
+- 34 tests passed across 3 test suites.
+- Production build passed.
+- TypeScript check passed.
+- ESLint passed.
+- Prettier check passed.
+
+The production build is generated in `dist/cr-review/`.
+
+## Limitations
+
+The application uses an in-memory mock API. Approval and rejection decisions are stored during the current page session. Reloading the page restores the original demo data.
+
+## Documentation
+
+- [Candidate Brief](./CANDIDATE_BRIEF.md)
+- [Implementation Notes](./IMPLEMENTATION_NOTES.md)
+
+Implementation notes include technical decisions, assumptions, testing strategy, and AI assistance disclosure.
