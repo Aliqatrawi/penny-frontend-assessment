@@ -27,7 +27,9 @@ export class AppComponent {
 	constructor(public readonly session: SessionService) {}
 
 	switchUser(key: string): void {
-		this.session.user = users[key];
+		const nextUser = users[key];
+		if (nextUser.orgCode !== this.session.user.orgCode) this.selectedId = null;
+		this.session.user = nextUser;
 		this.reload();
 	}
 

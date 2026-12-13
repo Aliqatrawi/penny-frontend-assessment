@@ -1,4 +1,5 @@
 <section class="cr-detail">
+	<p *ngIf="actionError" class="cr-actions__error" role="alert">{{ actionError }}</p>
 	<p *ngIf="state.status === 'loading'" class="cr-detail__loading" role="status">Loading change request…</p>
 
 	<div *ngIf="state.status === 'error'" class="cr-detail__error" role="alert">
@@ -57,7 +58,7 @@
 
 		<!-- Actions -->
 		<section class="cr-actions">
-			<p *ngIf="actionError" class="cr-actions__error" role="alert">{{ actionError }}</p>
+			<p *ngIf="submitting" role="status">Waiting for the review result…</p>
 
 			<button type="button" class="cr-actions__approve" [disabled]="!canApprove || submitting" (click)="approve()">
 				Approve
@@ -66,7 +67,7 @@
 			<div class="cr-actions__reject" *ngIf="canReject">
 				<label>
 					Reason for rejection
-					<textarea class="cr-actions__reason" [formControl]="rejectControl"></textarea>
+					<textarea class="cr-actions__reason" [formControl]="rejectControl" [readOnly]="submitting" required></textarea>
 				</label>
 				<p *ngIf="rejectControl.invalid && rejectControl.touched" class="cr-actions__reason-error" role="alert">
 					Please enter a reason.

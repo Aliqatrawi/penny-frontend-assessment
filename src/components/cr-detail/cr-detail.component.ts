@@ -1,9 +1,9 @@
-import { Component, Input } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
-import { CrDetail, LineItem, TimelineEntry } from '../../models/cr.models';
+import { CrDetail, LineItem, ReqUser, TimelineEntry } from '../../models/cr.models';
 import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
 import { formatMoney } from '../../common/money.util';
@@ -15,13 +15,16 @@ import { canApprovePolicy } from '../../common/permissions';
 	imports: [CommonModule, ReactiveFormsModule],
 	templateUrl: './cr-detail.component.html',
 })
-export class CrDetailComponent {
+export class CrDetailComponent implements OnDestroy {
+	@Output() reviewFinished = new EventEmitter<void>();
 	private requestId!: string;
 	private loadVersion = 0;
+	private readonly pendingReviews = new Set<string>();
 
 	@Input() set id(value: string) {
 		if (value === this.requestId) return;
 		this.requestId = value;
+		this.rejectControl.reset();
 		void this.load();
 	}
 
@@ -30,27 +33,43 @@ export class CrDetailComponent {
 	}
 
 	state: ViewState<CrDetail> = idle();
-	submitting = false;
 	actionError?: string;
-	// TODO: add validation so the form is invalid until a reason is entered.
-	rejectControl = new FormControl('', { nonNullable: true });
+	readonly rejectControl = new FormControl('', {
+		nonNullable: true,
+		validators: [Validators.required, Validators.pattern(/\S/)],
+	});
 
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
-	async load(): Promise<void> {
-		const version = ++this.loadVersion;
+	ngOnDestroy(): void {
+		this.loadVersion++;
+	}
+
+	load(): Promise<void> {
+		this.loadVersion++;
 		this.state = loading();
 		this.actionError = undefined;
-		this.rejectControl.reset();
+		return this.refreshDetail();
+	}
+
+	private isCurrent(version: number, user: ReqUser): boolean {
+		return version === this.loadVersion && user === this.session.user;
+	}
+
+	private async refreshDetail(): Promise<void> {
+		const version = this.loadVersion;
+		const user = this.session.user;
 		let nextState: ViewState<CrDetail>;
 		try {
-			const detail = await this.api.getChangeRequest(this.session.user, this.id);
+			const detail = await this.api.getChangeRequest(user, this.id);
 			nextState = { status: 'loaded', data: detail };
 		} catch (err) {
 			nextState = { status: 'error', data: null, error: (err as Error).message };
 		}
-		// An earlier request can finish after the user has selected another one.
-		if (version === this.loadVersion) this.state = nextState;
+		if (this.isCurrent(version, user)) {
+			this.state = nextState;
+			if (nextState.data && nextState.data.status !== 'PENDING_APPROVAL') this.rejectControl.reset();
+		}
 	}
 
 	get detail(): CrDetail | null {
@@ -77,6 +96,10 @@ export class CrDetailComponent {
 		return this.canApprove;
 	}
 
+	get submitting(): boolean {
+		return this.pendingReviews.has(this.id);
+	}
+
 	fmt(amount: number): string {
 		return this.detail ? formatMoney(amount, this.detail.currency) : String(amount);
 	}
@@ -85,14 +108,44 @@ export class CrDetailComponent {
 		return item ? `${item.description} · ${item.quantity} × ${this.fmt(item.unitPrice)}` : '—';
 	}
 
-	async approve(): Promise<void> {
-		// TODO: perform the approve action through the API and reflect the outcome in the view.
-		throw new Error('approve() not implemented');
+	approve(): Promise<void> {
+		return this.submit('approve');
 	}
 
-	async reject(): Promise<void> {
-		// TODO: require a valid rejectControl, then perform the reject action through the API and
-		//       reflect the outcome in the view.
-		throw new Error('reject() not implemented');
+	reject(): Promise<void> {
+		return this.submit('reject');
+	}
+
+	private async submit(action: 'approve' | 'reject'): Promise<void> {
+		if (this.submitting || !this.canApprove) return;
+		if (action === 'reject' && this.rejectControl.invalid) {
+			this.rejectControl.markAsTouched();
+			return;
+		}
+
+		const user = this.session.user;
+		const id = this.id;
+		const version = this.loadVersion;
+		this.pendingReviews.add(id);
+		this.actionError = undefined;
+		const at = new Date().toISOString();
+		try {
+			const updated =
+				action === 'approve' ? await this.api.approve(user, id, at) : await this.api.reject(user, id, at, this.rejectControl.value.trim());
+			if (this.isCurrent(version, user)) {
+				this.state = { status: 'loaded', data: updated };
+				this.rejectControl.reset();
+			}
+		} catch (err) {
+			if (this.isCurrent(version, user)) {
+				const decision = action === 'approve' ? 'approval' : 'rejection';
+				this.actionError = `Could not confirm the ${decision} response (${(err as Error).message}).`;
+				// A failed response can follow a saved decision. Read its status before allowing a retry.
+				await this.refreshDetail();
+			}
+		} finally {
+			this.pendingReviews.delete(id);
+			this.reviewFinished.emit();
+		}
 	}
 }

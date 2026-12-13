@@ -3,7 +3,7 @@ import { CrApiService } from '../../api/cr-api.service';
 import { CrListComponent } from './cr-list.component';
 import { SessionService } from '../../session/session.service';
 import { users } from '../../api/fixtures';
-import { ReqUser } from '../../models/cr.models';
+import { CrSummary, ReqUser } from '../../models/cr.models';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -83,5 +83,24 @@ describe('CrListComponent', () => {
 		fixture.detectChanges();
 		expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
 		expect(host.querySelector('.cr-list__loading')).toBeNull();
+	});
+
+	it('keeps the updated list if an older read returns after a review', async () => {
+		const fixture = await render(users.approver);
+		const component = fixture.componentInstance;
+		const oldRows = component.visibleRows;
+		const api = TestBed.inject(CrApiService);
+		let finishOldRead: (rows: CrSummary[]) => void;
+		const delayed = new Promise<CrSummary[]>((resolve) => {
+			finishOldRead = resolve;
+		});
+		jest.spyOn(api, 'listChangeRequests').mockReturnValueOnce(delayed);
+		const oldLoad = component.load();
+		await api.approve(users.approver, 'CR-1', '2026-03-03T10:00:00.000Z');
+		await component.load();
+		finishOldRead(oldRows);
+		await oldLoad;
+		fixture.detectChanges();
+		expect(fixture.nativeElement.querySelector('.cr-list__row .cr-status').textContent).toBe('APPROVED');
 	});
 });

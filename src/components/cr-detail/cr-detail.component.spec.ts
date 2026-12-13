@@ -1,8 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { CrApiService } from '../../api/cr-api.service';
 import { details, users } from '../../api/fixtures';
 import { AppComponent } from '../../app/app.component';
 import { CrDetailComponent } from './cr-detail.component';
+import { CrListComponent } from '../cr-list/cr-list.component';
 import { SessionService } from '../../session/session.service';
 import { CrDetail, ReqUser } from '../../models/cr.models';
 
@@ -139,5 +141,213 @@ describe('CrDetailComponent', () => {
 		await fixture.whenStable();
 		fixture.detectChanges();
 		expect(host.querySelector('textarea').value).toBe('');
+	});
+
+	it.each([
+		{ scenario: 'a read-only viewer', user: users.viewer, id: 'CR-1' },
+		{ scenario: 'an applied request', user: users.approver, id: 'CR-2' },
+		{ scenario: 'a different organization', user: users.otherOrg, id: 'CR-1' },
+	])('guards both action handlers for $scenario', async ({ user, id }) => {
+		const fixture = await render(user, id);
+		const api = TestBed.inject(CrApiService);
+		const approve = jest.spyOn(api, 'approve');
+		const reject = jest.spyOn(api, 'reject');
+		fixture.componentInstance.rejectControl.setValue('Needs revision');
+		await fixture.componentInstance.approve();
+		await fixture.componentInstance.reject();
+		expect(approve).not.toHaveBeenCalled();
+		expect(reject).not.toHaveBeenCalled();
+	});
+
+	it('requires a nonblank reason and records the trimmed reason in the rejection timeline', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		const host: HTMLElement = fixture.nativeElement;
+		const reject = jest.spyOn(TestBed.inject(CrApiService), 'reject');
+		const button = host.querySelector<HTMLButtonElement>('.cr-actions__reject-btn');
+		const input = host.querySelector('textarea');
+		expect(button.disabled).toBe(true);
+		input.value = '  \n ';
+		input.dispatchEvent(new Event('input'));
+		input.dispatchEvent(new Event('blur'));
+		await fixture.componentInstance.reject();
+		fixture.detectChanges();
+		expect(button.disabled).toBe(true);
+		expect(host.querySelector('.cr-actions__reason-error').textContent).toContain('Please enter a reason');
+		expect(reject).not.toHaveBeenCalled();
+
+		input.value = '  Check the quantity.  ';
+		input.dispatchEvent(new Event('input'));
+		fixture.detectChanges();
+		expect(button.disabled).toBe(false);
+		const submit = jest.spyOn(fixture.componentInstance, 'reject');
+		button.click();
+		await submit.mock.results[0].value;
+		fixture.detectChanges();
+		expect(reject).toHaveBeenCalledWith(users.approver, 'CR-1', expect.any(String), 'Check the quantity.');
+		expect(host.querySelector('.cr-status').textContent).toBe('REJECTED');
+		expect(host.querySelector('.cr-timeline__note').textContent).toBe('Check the quantity.');
+		expect(host.querySelector('.cr-actions__reject')).toBeNull();
+	});
+
+	it.each(['approve', 'reject'] as const)('allows only one decision during a slow %s call', async (action) => {
+		const fixture = await render(users.approver, 'CR-1');
+		const component = fixture.componentInstance;
+		const host: HTMLElement = fixture.nativeElement;
+		const api = TestBed.inject(CrApiService);
+		api.latencyMs = 5;
+		const approve = jest.spyOn(api, 'approve');
+		const reject = jest.spyOn(api, 'reject');
+		component.rejectControl.setValue('Needs revision');
+		const first = component[action]();
+		fixture.detectChanges();
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__reject-btn').disabled).toBe(true);
+		expect(host.querySelector('textarea').readOnly).toBe(true);
+		expect(host.querySelector('.cr-actions [role="status"]')).not.toBeNull();
+		await Promise.all([component.approve(), component.reject(), first]);
+		await component[action]();
+		fixture.detectChanges();
+		expect(approve).toHaveBeenCalledTimes(action === 'approve' ? 1 : 0);
+		expect(reject).toHaveBeenCalledTimes(action === 'reject' ? 1 : 0);
+		const decision = component.detail.audit.filter((entry) => entry.action === action.toUpperCase());
+		expect(decision).toHaveLength(1);
+		expect(decision[0].byUserId).toBe(users.approver.id);
+		expect(host.querySelector('.cr-status').textContent).toBe(action === 'approve' ? 'APPROVED' : 'REJECTED');
+		expect(host.querySelector('.cr-actions [role="status"]')).toBeNull();
+	});
+
+	it('shows the saved decision in the detail and filtered list after a lost approval response', async () => {
+		const fixture = TestBed.createComponent(AppComponent);
+		const host: HTMLElement = fixture.nativeElement;
+		fixture.detectChanges();
+		await fixture.whenStable();
+		fixture.detectChanges();
+		const filter = host.querySelector<HTMLSelectElement>('.cr-list__filter');
+		filter.value = 'PENDING_APPROVAL';
+		filter.dispatchEvent(new Event('change'));
+		fixture.detectChanges();
+		expect(host.querySelectorAll('.cr-list__row')).toHaveLength(1);
+
+		const detail: CrDetailComponent = fixture.debugElement.query(By.directive(CrDetailComponent)).componentInstance;
+		const list: CrListComponent = fixture.debugElement.query(By.directive(CrListComponent)).componentInstance;
+		const refresh = jest.spyOn(list, 'load');
+		TestBed.inject(CrApiService).failNext = true;
+		await detail.approve();
+		await refresh.mock.results[0].value;
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-actions__error').textContent).toContain('Network error');
+		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('APPROVED');
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
+		expect(detail.detail.audit.filter((entry) => entry.action === 'APPROVE')).toHaveLength(1);
+		expect(filter.value).toBe('PENDING_APPROVAL');
+		expect(host.querySelector('.cr-list__filtered-empty')).not.toBeNull();
+		filter.value = 'APPROVED';
+		filter.dispatchEvent(new Event('change'));
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-list__row').textContent).toContain('CR-1');
+	});
+
+	it('keeps the reason and allows a retry when a failed rejection left the request pending', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		const component = fixture.componentInstance;
+		const host: HTMLElement = fixture.nativeElement;
+		const reject = jest.spyOn(TestBed.inject(CrApiService), 'reject').mockImplementationOnce(async () => {
+			throw new Error('Request unavailable');
+		});
+		component.rejectControl.setValue('Incorrect quantity');
+		await component.reject();
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-actions__error').textContent).toContain('Request unavailable');
+		expect(host.querySelector('textarea').value).toBe('Incorrect quantity');
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__reject-btn').disabled).toBe(false);
+		await component.reject();
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-status').textContent).toBe('REJECTED');
+		expect(host.querySelector('.cr-actions__error')).toBeNull();
+		expect(reject).toHaveBeenCalledTimes(2);
+	});
+
+	it('offers a read retry if the action response and the status refresh both fail', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		const component = fixture.componentInstance;
+		const host: HTMLElement = fixture.nativeElement;
+		const api = TestBed.inject(CrApiService);
+		const approve = jest.spyOn(api, 'approve');
+		api.failNext = true;
+		jest.spyOn(api, 'getChangeRequest').mockImplementationOnce(async () => {
+			throw new Error('Status unavailable');
+		});
+		await component.approve();
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-actions__error').textContent).toContain('Network error');
+		expect(host.querySelector('.cr-detail__error').textContent).toContain('Status unavailable');
+		expect(host.querySelector('.cr-actions__approve')).toBeNull();
+		const reload = jest.spyOn(component, 'load');
+		host.querySelector<HTMLButtonElement>('.cr-detail__error button').click();
+		await reload.mock.results[0].value;
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-status').textContent).toBe('APPROVED');
+		expect(approve).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a late action error off the newly selected request', async () => {
+		const fixture = await render(users.approver, 'CR-1');
+		const component = fixture.componentInstance;
+		const api = TestBed.inject(CrApiService);
+		let failApproval: (error: Error) => void;
+		const pending = new Promise<CrDetail>((_, reject) => {
+			failApproval = reject;
+		});
+		jest.spyOn(api, 'approve').mockReturnValueOnce(pending);
+		const read = jest.spyOn(api, 'getChangeRequest');
+		const submitting = component.approve();
+		fixture.ngZone.run(() => fixture.componentRef.setInput('id', 'CR-2'));
+		await fixture.whenStable();
+		failApproval(new Error('Old response'));
+		await submitting;
+		fixture.detectChanges();
+		expect(component.detail.id).toBe('CR-2');
+		expect(fixture.nativeElement.querySelector('.cr-actions__error')).toBeNull();
+		expect(read.mock.calls.map(([, id]) => id)).toEqual(['CR-2']);
+	});
+
+	it('keeps the new organization and selection when the previous user receives an approval response', async () => {
+		const fixture = TestBed.createComponent(AppComponent);
+		const host: HTMLElement = fixture.nativeElement;
+		fixture.detectChanges();
+		await fixture.whenStable();
+		fixture.detectChanges();
+		const api = TestBed.inject(CrApiService);
+		const approve = api.approve.bind(api);
+		let acknowledge: () => void;
+		const response = new Promise<void>((resolve) => {
+			acknowledge = resolve;
+		});
+		jest.spyOn(api, 'approve').mockImplementationOnce(async (user, id, at) => {
+			const saved = await approve(user, id, at);
+			await response;
+			return saved;
+		});
+		const previousDetail: CrDetailComponent = fixture.debugElement.query(By.directive(CrDetailComponent)).componentInstance;
+		const submitting = previousDetail.approve();
+		const switcher = host.querySelector<HTMLSelectElement>('.app-header select');
+		switcher.value = 'otherOrg';
+		switcher.dispatchEvent(new Event('change'));
+		fixture.detectChanges();
+		await fixture.whenStable();
+		fixture.detectChanges();
+		await fixture.whenStable();
+		fixture.detectChanges();
+		expect(host.querySelector('app-cr-detail')).toBeNull();
+		host.querySelector<HTMLTableRowElement>('.cr-list__row').click();
+		fixture.detectChanges();
+		await fixture.whenStable();
+		acknowledge();
+		await submitting;
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-detail h2').textContent).toBe(details['CR-9'].title);
+		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('PENDING_APPROVAL');
+		expect(host.querySelector('.cr-list__row').textContent).toContain('CR-9');
+		expect(host.querySelector('.cr-actions__error')).toBeNull();
 	});
 });

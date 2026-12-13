@@ -13,10 +13,20 @@ import { idle, loading, ViewState } from '../../common/view-state';
 })
 export class CrListComponent implements OnInit {
 	@Output() select = new EventEmitter<string>();
+	private loadVersion = 0;
 
 	state: ViewState<CrSummary[]> = idle();
 	statusFilter: CrStatus | 'ALL' = 'ALL';
-	readonly statuses: (CrStatus | 'ALL')[] = ['ALL', 'DRAFT', 'SUBMITTED', 'PENDING_APPROVAL', 'APPROVED', 'APPLIED', 'REJECTED', 'CANCELLED'];
+	readonly statuses: (CrStatus | 'ALL')[] = [
+		'ALL',
+		'DRAFT',
+		'SUBMITTED',
+		'PENDING_APPROVAL',
+		'APPROVED',
+		'APPLIED',
+		'REJECTED',
+		'CANCELLED',
+	];
 
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
@@ -25,13 +35,16 @@ export class CrListComponent implements OnInit {
 	}
 
 	async load(): Promise<void> {
+		const version = ++this.loadVersion;
 		this.state = loading();
+		let nextState: ViewState<CrSummary[]>;
 		try {
 			const rows = await this.api.listChangeRequests(this.session.user);
-			this.state = { status: rows.length ? 'loaded' : 'empty', data: rows };
+			nextState = { status: rows.length ? 'loaded' : 'empty', data: rows };
 		} catch (err) {
-			this.state = { status: 'error', data: null, error: (err as Error).message };
+			nextState = { status: 'error', data: null, error: (err as Error).message };
 		}
+		if (version === this.loadVersion) this.state = nextState;
 	}
 
 	onFilterChange(value: string): void {
