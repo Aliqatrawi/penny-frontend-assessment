@@ -1,27 +1,33 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
-import { CrDetail, TimelineEntry } from '../../models/cr.models';
+import { CrDetail, LineItem, TimelineEntry } from '../../models/cr.models';
 import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
 import { formatMoney } from '../../common/money.util';
 import { canApprovePolicy } from '../../common/permissions';
 
-/**
- * Change Request DETAIL page: loads a CR and renders the diff/preview, the approval timeline, and
- * permission-aware Approve/Reject actions. `load`, the diff binding, and the template skeleton are
- * provided; the timeline ordering, permission gating, actions, and reject validation are yours.
- */
 @Component({
 	selector: 'app-cr-detail',
 	standalone: true,
 	imports: [CommonModule, ReactiveFormsModule],
 	templateUrl: './cr-detail.component.html',
 })
-export class CrDetailComponent implements OnInit {
-	@Input() id!: string;
+export class CrDetailComponent {
+	private requestId!: string;
+	private loadVersion = 0;
+
+	@Input() set id(value: string) {
+		if (value === this.requestId) return;
+		this.requestId = value;
+		void this.load();
+	}
+
+	get id(): string {
+		return this.requestId;
+	}
 
 	state: ViewState<CrDetail> = idle();
 	submitting = false;
@@ -31,19 +37,20 @@ export class CrDetailComponent implements OnInit {
 
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
-	ngOnInit(): void {
-		void this.load();
-	}
-
 	async load(): Promise<void> {
+		const version = ++this.loadVersion;
 		this.state = loading();
 		this.actionError = undefined;
+		this.rejectControl.reset();
+		let nextState: ViewState<CrDetail>;
 		try {
 			const detail = await this.api.getChangeRequest(this.session.user, this.id);
-			this.state = { status: 'loaded', data: detail };
+			nextState = { status: 'loaded', data: detail };
 		} catch (err) {
-			this.state = { status: 'error', data: null, error: (err as Error).message };
+			nextState = { status: 'error', data: null, error: (err as Error).message };
 		}
+		// An earlier request can finish after the user has selected another one.
+		if (version === this.loadVersion) this.state = nextState;
 	}
 
 	get detail(): CrDetail | null {
@@ -56,21 +63,26 @@ export class CrDetailComponent implements OnInit {
 
 	/** Approval timeline, oldest-first. */
 	get timeline(): TimelineEntry[] {
-		// TODO: return the audit entries ordered chronologically (oldest first).
-		return this.detail?.audit ?? [];
+		return [...(this.detail?.audit ?? [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 	}
 
 	/** Whether the current user may approve the loaded CR. */
 	get canApprove(): boolean {
-		return this.detail?.status === 'PENDING_APPROVAL' && canApprovePolicy(this.session.user);
+		const detail = this.detail;
+		const user = this.session.user;
+		return detail?.status === 'PENDING_APPROVAL' && detail.orgCode === user.orgCode && canApprovePolicy(user);
 	}
 
 	get canReject(): boolean {
-		return this.detail?.status === 'PENDING_APPROVAL';
+		return this.canApprove;
 	}
 
 	fmt(amount: number): string {
 		return this.detail ? formatMoney(amount, this.detail.currency) : String(amount);
+	}
+
+	formatLineItem(item?: LineItem): string {
+		return item ? `${item.description} · ${item.quantity} × ${this.fmt(item.unitPrice)}` : '—';
 	}
 
 	async approve(): Promise<void> {

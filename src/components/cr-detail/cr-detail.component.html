@@ -10,10 +10,14 @@
 		<header class="cr-detail__header">
 			<h2>{{ cr.title }}</h2>
 			<span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span>
-			<p class="cr-detail__totals">
-				{{ fmt(cr.baselineTotal) }} → {{ fmt(cr.newTotal) }}
-				<strong class="cr-detail__delta">(Δ {{ fmt(cr.delta) }})</strong>
-			</p>
+			<dl class="cr-detail__totals">
+				<dt>Baseline total</dt>
+				<dd>{{ fmt(cr.baselineTotal) }}</dd>
+				<dt>Proposed total</dt>
+				<dd>{{ fmt(cr.newTotal) }}</dd>
+				<dt>Change (Δ)</dt>
+				<dd class="cr-detail__delta">{{ fmt(cr.delta) }}</dd>
+			</dl>
 		</header>
 
 		<!-- Diff / preview panel -->
@@ -27,8 +31,11 @@
 					<tr *ngFor="let row of diff" class="cr-diff__row" [attr.data-kind]="row.kind">
 						<td>{{ row.sku }}</td>
 						<td class="cr-diff__kind">{{ row.kind }}</td>
-						<td>{{ row.baseline ? row.baseline.quantity + ' × ' + fmt(row.baseline.unitPrice) : '—' }}</td>
-						<td>{{ row.proposed ? row.proposed.quantity + ' × ' + fmt(row.proposed.unitPrice) : '—' }}</td>
+						<td>{{ formatLineItem(row.baseline) }}</td>
+						<td>{{ formatLineItem(row.proposed) }}</td>
+					</tr>
+					<tr *ngIf="!cr.baselineLineItems.length && !cr.proposedLineItems.length">
+						<td colspan="4">No line items to compare.</td>
 					</tr>
 				</tbody>
 			</table>
@@ -37,7 +44,8 @@
 		<!-- Approval timeline -->
 		<section class="cr-timeline">
 			<h3>Timeline</h3>
-			<ol class="cr-timeline__list">
+			<p *ngIf="!cr.audit.length">No approval history yet.</p>
+			<ol *ngIf="cr.audit.length" class="cr-timeline__list">
 				<li *ngFor="let entry of timeline" class="cr-timeline__entry">
 					<span class="cr-timeline__action">{{ entry.action }}</span>
 					<span class="cr-timeline__by">{{ entry.byUserId }}</span>
