@@ -3,7 +3,7 @@
 		<h2>Change Requests</h2>
 		<label>
 			Status
-			<select class="cr-list__filter" [value]="statusFilter" (change)="onFilterChange($any($event.target).value)">
+			<select #filter class="cr-list__filter" [value]="statusFilter" (change)="onFilterChange(filter.value)">
 				<option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
 			</select>
 		</label>
@@ -18,22 +18,25 @@
 
 	<p *ngIf="state.status === 'empty'" class="cr-list__empty">No change requests to show.</p>
 
-	<table *ngIf="state.status === 'loaded'" class="cr-list__table">
-		<thead>
-			<tr>
-				<th>ID</th>
-				<th>Title</th>
-				<th>Status</th>
-				<th>Delta</th>
-			</tr>
-		</thead>
-		<tbody>
-			<tr *ngFor="let cr of visibleRows" class="cr-list__row" (click)="select.emit(cr.id)">
-				<td>{{ cr.id }}</td>
-				<td>{{ cr.title }}</td>
-				<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span></td>
-				<td>{{ cr.delta }}</td>
-			</tr>
-		</tbody>
-	</table>
+	<ng-container *ngIf="state.status === 'loaded' && visibleRows as rows">
+		<table *ngIf="rows.length" class="cr-list__table">
+			<thead>
+				<tr>
+					<th>ID</th>
+					<th>Title</th>
+					<th>Status</th>
+					<th>Delta</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr *ngFor="let cr of rows" class="cr-list__row" (click)="select.emit(cr.id)">
+					<td>{{ cr.id }}</td>
+					<td>{{ cr.title }}</td>
+					<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span></td>
+					<td>{{ cr.delta }}</td>
+				</tr>
+			</tbody>
+		</table>
+		<p *ngIf="rows.length === 0" class="cr-list__filtered-empty" role="status">No change requests match the selected status.</p>
+	</ng-container>
 </section>

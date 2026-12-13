@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { CrApiService } from '../../api/cr-api.service';
 import { CrListComponent } from './cr-list.component';
 import { SessionService } from '../../session/session.service';
 import { users } from '../../api/fixtures';
@@ -29,5 +30,58 @@ describe('CrListComponent', () => {
 		const fixture = await render({ id: 'x', orgCode: 'org-empty', policies: ['cr_r_o'] });
 		expect(fixture.nativeElement.querySelector('.cr-list__empty')).not.toBeNull();
 		expect(fixture.nativeElement.querySelector('.cr-list__table')).toBeNull();
+	});
+
+	it('filters the table, shows when no rows match, and restores all rows', async () => {
+		const fixture = await render(users.approver);
+		const host: HTMLElement = fixture.nativeElement;
+		const filter = host.querySelector('select');
+		const selectStatus = (status: string) => {
+			filter.value = status;
+			filter.dispatchEvent(new Event('change'));
+			fixture.detectChanges();
+		};
+		const renderedIds = () => Array.from(host.querySelectorAll('tbody td:first-child'), (cell) => cell.textContent.trim());
+
+		selectStatus('PENDING_APPROVAL');
+		expect(fixture.componentInstance.visibleRows.map((row) => row.id)).toEqual(['CR-1']);
+		expect(renderedIds()).toEqual(['CR-1']);
+
+		selectStatus('REJECTED');
+		expect(fixture.componentInstance.visibleRows).toEqual([]);
+		expect(host.querySelector('.cr-list__filtered-empty').textContent).toContain('No change requests match');
+		expect(host.querySelector('.cr-list__empty')).toBeNull();
+		expect(host.querySelector('table')).toBeNull();
+
+		selectStatus('ALL');
+		expect(renderedIds()).toEqual(['CR-1', 'CR-2', 'CR-3']);
+		expect(host.querySelector('.cr-list__filtered-empty')).toBeNull();
+	});
+
+	it('shows loading, reports a network error, and reloads the table on Retry', async () => {
+		TestBed.configureTestingModule({ imports: [CrListComponent] });
+		await TestBed.compileComponents();
+		TestBed.inject(CrApiService).failNext = true;
+		const fixture = TestBed.createComponent(CrListComponent);
+		const host: HTMLElement = fixture.nativeElement;
+
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-list__loading')).not.toBeNull();
+		expect(host.querySelector('table')).toBeNull();
+
+		await fixture.whenStable();
+		fixture.detectChanges();
+		expect(host.querySelector('[role="alert"]').textContent).toContain('Network error');
+		expect(host.querySelector('.cr-list__loading')).toBeNull();
+
+		host.querySelector('button').click();
+		fixture.detectChanges();
+		expect(host.querySelector('.cr-list__loading')).not.toBeNull();
+		expect(host.querySelector('[role="alert"]')).toBeNull();
+
+		await fixture.whenStable();
+		fixture.detectChanges();
+		expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
+		expect(host.querySelector('.cr-list__loading')).toBeNull();
 	});
 });
