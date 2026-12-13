@@ -2,15 +2,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CrApiService } from '../../api/cr-api.service';
 import { CrListComponent } from './cr-list.component';
 import { SessionService } from '../../session/session.service';
-import { users } from '../../api/fixtures';
+import { summaries, users } from '../../api/fixtures';
 import { CrSummary, ReqUser } from '../../models/cr.models';
 
 async function render(user: ReqUser): Promise<ComponentFixture<CrListComponent>> {
-	TestBed.configureTestingModule({
-		imports: [CrListComponent],
-		providers: [{ provide: SessionService, useValue: { user } }],
-	});
-	await TestBed.compileComponents();
+	TestBed.inject(SessionService).user = user;
 	const fixture = TestBed.createComponent(CrListComponent);
 	fixture.detectChanges(); // ngOnInit -> load()
 	await fixture.whenStable();
@@ -19,6 +15,10 @@ async function render(user: ReqUser): Promise<ComponentFixture<CrListComponent>>
 }
 
 describe('CrListComponent', () => {
+	beforeEach(async () => {
+		await TestBed.configureTestingModule({ imports: [CrListComponent] }).compileComponents();
+	});
+
 	it('renders a row per change request in the user org', async () => {
 		const fixture = await render(users.approver);
 		expect(fixture.nativeElement.querySelectorAll('.cr-list__row').length).toBe(3); // org-alpha: CR-1, CR-2, CR-3
@@ -34,6 +34,8 @@ describe('CrListComponent', () => {
 	});
 
 	it('filters the table, shows when no rows match, and restores all rows', async () => {
+		const orgRows = summaries.filter((row) => row.orgCode === users.approver.orgCode);
+		jest.spyOn(TestBed.inject(CrApiService), 'listChangeRequests').mockResolvedValue([...orgRows, { ...orgRows[0], id: 'CR-4' }]);
 		const fixture = await render(users.approver);
 		const host: HTMLElement = fixture.nativeElement;
 		const filter = host.querySelector('select');
@@ -45,8 +47,8 @@ describe('CrListComponent', () => {
 		const renderedIds = () => Array.from(host.querySelectorAll('tbody td:first-child'), (cell) => cell.textContent.trim());
 
 		selectStatus('PENDING_APPROVAL');
-		expect(fixture.componentInstance.visibleRows.map((row) => row.id)).toEqual(['CR-1']);
-		expect(renderedIds()).toEqual(['CR-1']);
+		expect(fixture.componentInstance.visibleRows.map((row) => row.id)).toEqual(['CR-1', 'CR-4']);
+		expect(renderedIds()).toEqual(['CR-1', 'CR-4']);
 
 		selectStatus('REJECTED');
 		expect(fixture.componentInstance.visibleRows).toEqual([]);
@@ -55,13 +57,11 @@ describe('CrListComponent', () => {
 		expect(host.querySelector('table')).toBeNull();
 
 		selectStatus('ALL');
-		expect(renderedIds()).toEqual(['CR-1', 'CR-2', 'CR-3']);
+		expect(renderedIds()).toEqual(['CR-1', 'CR-2', 'CR-3', 'CR-4']);
 		expect(host.querySelector('.cr-list__filtered-empty')).toBeNull();
 	});
 
 	it('shows loading, reports a network error, and reloads the table on Retry', async () => {
-		TestBed.configureTestingModule({ imports: [CrListComponent] });
-		await TestBed.compileComponents();
 		TestBed.inject(CrApiService).failNext = true;
 		const fixture = TestBed.createComponent(CrListComponent);
 		const host: HTMLElement = fixture.nativeElement;

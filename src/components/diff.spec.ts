@@ -21,4 +21,11 @@ describe('computeDiff', () => {
 		const rows = computeDiff(base, [{ ...base[0], quantity: 11 }, base[1]]);
 		expect(rows.find((r) => r.sku === 'SKU-A')?.kind).toBe('changed');
 	});
+
+	it('matches by SKU when items move and only one unit price changes', () => {
+		const proposed = [{ ...base[1] }, { ...base[0], unitPrice: 525 }];
+		const rows = computeDiff(base, proposed);
+		expect(rows.find((row) => row.sku === 'SKU-A')?.kind).toBe('changed');
+		expect(rows.find((row) => row.sku === 'SKU-B')?.kind).toBe('unchanged');
+	});
 });

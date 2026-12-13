@@ -18,6 +18,25 @@ async function render(user: ReqUser, id: string): Promise<ComponentFixture<CrDet
 	return fixture;
 }
 
+async function renderApp(): Promise<ComponentFixture<AppComponent>> {
+	const fixture = TestBed.createComponent(AppComponent);
+	fixture.detectChanges();
+	await fixture.whenStable();
+	fixture.detectChanges();
+	return fixture;
+}
+
+async function switchUser(fixture: ComponentFixture<AppComponent>, key: string): Promise<void> {
+	const switcher: HTMLSelectElement = fixture.nativeElement.querySelector('.app-header select');
+	switcher.value = key;
+	switcher.dispatchEvent(new Event('change'));
+	fixture.detectChanges();
+	await fixture.whenStable(); // The shell recreates both panes on the next turn.
+	fixture.detectChanges();
+	await fixture.whenStable(); // The new panes load the selected user's data.
+	fixture.detectChanges();
+}
+
 describe('CrDetailComponent', () => {
 	beforeEach(async () => {
 		await TestBed.configureTestingModule({ imports: [CrDetailComponent, AppComponent] }).compileComponents();
@@ -80,6 +99,9 @@ describe('CrDetailComponent', () => {
 	});
 
 	it('shows the oldest audit entry first and preserves the API order', async () => {
+		const cr = details['CR-1'];
+		const [sent, submitted, created] = cr.audit;
+		jest.spyOn(TestBed.inject(CrApiService), 'getChangeRequest').mockResolvedValue({ ...cr, audit: [submitted, sent, created] });
 		const fixture = await render(users.approver, 'CR-1');
 		const host: HTMLElement = fixture.nativeElement;
 		expect(Array.from(host.querySelectorAll('.cr-timeline__action'), (entry) => entry.textContent.trim())).toEqual([
@@ -90,7 +112,7 @@ describe('CrDetailComponent', () => {
 		const firstTime = host.querySelector('time');
 		expect(firstTime.dateTime).toBe('2026-03-02T09:00:00.000Z');
 		expect(firstTime.textContent).toContain('09:00 UTC');
-		expect(fixture.componentInstance.detail.audit.map((entry) => entry.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
+		expect(fixture.componentInstance.detail.audit.map((entry) => entry.action)).toEqual(['SUBMIT', 'SEND_FOR_APPROVAL', 'CREATE']);
 	});
 
 	it('shows a description-only change and disables actions on an applied request', async () => {
@@ -106,11 +128,8 @@ describe('CrDetailComponent', () => {
 	});
 
 	it('keeps the latest list selection when an earlier detail response arrives late', async () => {
-		const fixture = TestBed.createComponent(AppComponent);
+		const fixture = await renderApp();
 		const host: HTMLElement = fixture.nativeElement;
-		fixture.detectChanges();
-		await fixture.whenStable();
-		fixture.detectChanges();
 		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(false);
 		const reason = host.querySelector('textarea');
 		reason.value = 'Comment for CR-1';
@@ -165,6 +184,25 @@ describe('CrDetailComponent', () => {
 		await fixture.componentInstance.reject();
 		expect(approve).not.toHaveBeenCalled();
 		expect(reject).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ policy: 'cr_a_u', mayReview: true },
+		{ policy: 'cr_a_w', mayReview: true },
+		{ policy: 'cr_x_o', mayReview: false },
+	])('uses the action in policy $policy to gate a pending review', async ({ policy, mayReview }) => {
+		const fixture = await render({ ...users.viewer, id: 'alice', policies: ['cr_r_o', policy] }, 'CR-1');
+		const host: HTMLElement = fixture.nativeElement;
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(!mayReview);
+		expect(host.querySelector('.cr-actions__reject') !== null).toBe(mayReview);
+	});
+
+	it.each(['SUBMITTED', 'CANCELLED'] as const)('disables review for an approver on a %s request', async (status) => {
+		jest.spyOn(TestBed.inject(CrApiService), 'getChangeRequest').mockResolvedValue({ ...details['CR-1'], status });
+		const fixture = await render(users.approver, 'CR-1');
+		const host: HTMLElement = fixture.nativeElement;
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
+		expect(host.querySelector('.cr-actions__reject')).toBeNull();
 	});
 
 	it('requires a nonblank reason and records the trimmed reason in the rejection timeline', async () => {
@@ -229,12 +267,12 @@ describe('CrDetailComponent', () => {
 		expect(host.querySelector('.cr-actions [role="status"]')).toBeNull();
 	});
 
-	it('shows the saved decision in the detail and filtered list after a lost approval response', async () => {
-		const fixture = TestBed.createComponent(AppComponent);
+	it.each([
+		{ response: 'successful', failNext: false },
+		{ response: 'lost', failNext: true },
+	])('shows the saved decision in the detail and filtered list after a $response approval response', async ({ failNext }) => {
+		const fixture = await renderApp();
 		const host: HTMLElement = fixture.nativeElement;
-		fixture.detectChanges();
-		await fixture.whenStable();
-		fixture.detectChanges();
 		const filter = host.querySelector<HTMLSelectElement>('.cr-list__filter');
 		filter.value = 'PENDING_APPROVAL';
 		filter.dispatchEvent(new Event('change'));
@@ -244,11 +282,15 @@ describe('CrDetailComponent', () => {
 		const detail: CrDetailComponent = fixture.debugElement.query(By.directive(CrDetailComponent)).componentInstance;
 		const list: CrListComponent = fixture.debugElement.query(By.directive(CrListComponent)).componentInstance;
 		const refresh = jest.spyOn(list, 'load');
-		TestBed.inject(CrApiService).failNext = true;
-		await detail.approve();
+		const submit = jest.spyOn(detail, 'approve');
+		TestBed.inject(CrApiService).failNext = failNext;
+		host.querySelector<HTMLButtonElement>('.cr-actions__approve').click();
+		await submit.mock.results[0].value;
 		await refresh.mock.results[0].value;
 		fixture.detectChanges();
-		expect(host.querySelector('.cr-actions__error').textContent).toContain('Network error');
+		const error = host.querySelector('.cr-actions__error');
+		if (failNext) expect(error.textContent).toContain('Network error');
+		else expect(error).toBeNull();
 		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('Approved');
 		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
 		expect(detail.detail.audit.filter((entry) => entry.action === 'APPROVE')).toHaveLength(1);
@@ -325,11 +367,8 @@ describe('CrDetailComponent', () => {
 	});
 
 	it('keeps the new organization and selection when the previous user receives an approval response', async () => {
-		const fixture = TestBed.createComponent(AppComponent);
+		const fixture = await renderApp();
 		const host: HTMLElement = fixture.nativeElement;
-		fixture.detectChanges();
-		await fixture.whenStable();
-		fixture.detectChanges();
 		const api = TestBed.inject(CrApiService);
 		const approve = api.approve.bind(api);
 		let acknowledge: () => void;
@@ -343,14 +382,7 @@ describe('CrDetailComponent', () => {
 		});
 		const previousDetail: CrDetailComponent = fixture.debugElement.query(By.directive(CrDetailComponent)).componentInstance;
 		const submitting = previousDetail.approve();
-		const switcher = host.querySelector<HTMLSelectElement>('.app-header select');
-		switcher.value = 'otherOrg';
-		switcher.dispatchEvent(new Event('change'));
-		fixture.detectChanges();
-		await fixture.whenStable();
-		fixture.detectChanges();
-		await fixture.whenStable();
-		fixture.detectChanges();
+		await switchUser(fixture, 'otherOrg');
 		expect(host.querySelector('app-cr-detail')).toBeNull();
 		host.querySelector<HTMLTableRowElement>('.cr-list__row').click();
 		fixture.detectChanges();
@@ -362,5 +394,15 @@ describe('CrDetailComponent', () => {
 		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('Pending approval');
 		expect(host.querySelector('.cr-list__row').textContent).toContain('CR-9');
 		expect(host.querySelector('.cr-actions__error')).toBeNull();
+	});
+
+	it('keeps the pending request readable when switching to the viewer in the same organization', async () => {
+		const fixture = await renderApp();
+		const host: HTMLElement = fixture.nativeElement;
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(false);
+		await switchUser(fixture, 'viewer');
+		expect(host.querySelector('.cr-detail h2').textContent).toBe(details['CR-1'].title);
+		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
+		expect(host.querySelector('.cr-actions__reject')).toBeNull();
 	});
 });
