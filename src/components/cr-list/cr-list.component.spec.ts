@@ -5,8 +5,6 @@ import { SessionService } from '../../session/session.service';
 import { users } from '../../api/fixtures';
 import { CrSummary, ReqUser } from '../../models/cr.models';
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
 async function render(user: ReqUser): Promise<ComponentFixture<CrListComponent>> {
 	TestBed.configureTestingModule({
 		imports: [CrListComponent],
@@ -15,7 +13,7 @@ async function render(user: ReqUser): Promise<ComponentFixture<CrListComponent>>
 	await TestBed.compileComponents();
 	const fixture = TestBed.createComponent(CrListComponent);
 	fixture.detectChanges(); // ngOnInit -> load()
-	await flush(); // let the mock API resolve
+	await fixture.whenStable();
 	fixture.detectChanges(); // render the loaded/empty state
 	return fixture;
 }
@@ -24,6 +22,9 @@ describe('CrListComponent', () => {
 	it('renders a row per change request in the user org', async () => {
 		const fixture = await render(users.approver);
 		expect(fixture.nativeElement.querySelectorAll('.cr-list__row').length).toBe(3); // org-alpha: CR-1, CR-2, CR-3
+		const firstRow: HTMLTableRowElement = fixture.nativeElement.querySelector('.cr-list__row');
+		expect(firstRow.querySelector('.cr-status').textContent).toBe('Pending approval');
+		expect(firstRow.querySelector('.amount').textContent).toBe('USD 500.00');
 	});
 
 	it('shows the empty state when the org has no change requests', async () => {
@@ -101,6 +102,6 @@ describe('CrListComponent', () => {
 		finishOldRead(oldRows);
 		await oldLoad;
 		fixture.detectChanges();
-		expect(fixture.nativeElement.querySelector('.cr-list__row .cr-status').textContent).toBe('APPROVED');
+		expect(fixture.nativeElement.querySelector('.cr-list__row .cr-status').textContent).toBe('Approved');
 	});
 });

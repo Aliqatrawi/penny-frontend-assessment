@@ -1,15 +1,21 @@
 <header class="app-header">
-	<h1>Change Request Review</h1>
-	<label>
-		Acting as:
-		<select (change)="switchUser($any($event.target).value)">
-			<option *ngFor="let key of userKeys" [value]="key" [selected]="session.user.id === users[key]?.id">{{ key }}</option>
-		</select>
-	</label>
+	<div class="app-header__inner">
+		<h1>Change Request Review</h1>
+		<label>
+			Acting as
+			<select #userSelect (change)="switchUser(userSelect.value)">
+				<option *ngFor="let key of userKeys" [value]="key" [selected]="session.user.id === users[key]?.id">
+					{{ key === 'otherOrg' ? 'Other organization' : (key | titlecase) }} ({{ users[key].id }})
+				</option>
+			</select>
+		</label>
+	</div>
 </header>
 
 <main class="app-layout" *ngIf="show">
-	<app-cr-list #list (select)="onSelect($event)"></app-cr-list>
-	<app-cr-detail *ngIf="selectedId" [id]="selectedId" (reviewFinished)="list.load()"></app-cr-detail>
-	<p *ngIf="!selectedId">Select a change request to review.</p>
+	<app-cr-list #list [selectedId]="selectedId" (select)="onSelect($event); reviewPanel.focus()"></app-cr-list>
+	<section #reviewPanel class="review-panel" tabindex="-1" aria-label="Change request details">
+		<app-cr-detail *ngIf="selectedId" [id]="selectedId" (reviewFinished)="list.load()"></app-cr-detail>
+		<p *ngIf="!selectedId" class="notice">Select a change request to review.</p>
+	</section>
 </main>

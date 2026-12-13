@@ -8,11 +8,12 @@ import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
 import { formatMoney } from '../../common/money.util';
 import { canApprovePolicy } from '../../common/permissions';
+import { ReviewLabelPipe } from '../../common/review-label.pipe';
 
 @Component({
 	selector: 'app-cr-detail',
 	standalone: true,
-	imports: [CommonModule, ReactiveFormsModule],
+	imports: [CommonModule, ReactiveFormsModule, ReviewLabelPipe],
 	templateUrl: './cr-detail.component.html',
 })
 export class CrDetailComponent implements OnDestroy {
@@ -98,6 +99,10 @@ export class CrDetailComponent implements OnDestroy {
 
 	get submitting(): boolean {
 		return this.pendingReviews.has(this.id);
+	}
+
+	get showReasonError(): boolean {
+		return this.rejectControl.touched && this.rejectControl.invalid;
 	}
 
 	fmt(amount: number): string {

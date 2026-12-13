@@ -1,20 +1,24 @@
-import { Component, EventEmitter, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
 import { CrStatus, CrSummary } from '../../models/cr.models';
 import { idle, loading, ViewState } from '../../common/view-state';
+import { formatMoney } from '../../common/money.util';
+import { ReviewLabelPipe } from '../../common/review-label.pipe';
 
 @Component({
 	selector: 'app-cr-list',
 	standalone: true,
-	imports: [CommonModule],
+	imports: [CommonModule, ReviewLabelPipe],
 	templateUrl: './cr-list.component.html',
 })
 export class CrListComponent implements OnInit {
+	@Input() selectedId: string | null = null;
 	@Output() select = new EventEmitter<string>();
 	private loadVersion = 0;
 
+	readonly formatMoney = formatMoney;
 	state: ViewState<CrSummary[]> = idle();
 	statusFilter: CrStatus | 'ALL' = 'ALL';
 	readonly statuses: (CrStatus | 'ALL')[] = [

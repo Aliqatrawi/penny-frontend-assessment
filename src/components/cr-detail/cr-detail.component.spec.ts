@@ -83,10 +83,13 @@ describe('CrDetailComponent', () => {
 		const fixture = await render(users.approver, 'CR-1');
 		const host: HTMLElement = fixture.nativeElement;
 		expect(Array.from(host.querySelectorAll('.cr-timeline__action'), (entry) => entry.textContent.trim())).toEqual([
-			'CREATE',
-			'SUBMIT',
-			'SEND_FOR_APPROVAL',
+			'Create',
+			'Submit',
+			'Send for approval',
 		]);
+		const firstTime = host.querySelector('time');
+		expect(firstTime.dateTime).toBe('2026-03-02T09:00:00.000Z');
+		expect(firstTime.textContent).toContain('09:00 UTC');
 		expect(fixture.componentInstance.detail.audit.map((entry) => entry.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
 	});
 
@@ -119,8 +122,13 @@ describe('CrDetailComponent', () => {
 		});
 		jest.spyOn(TestBed.inject(CrApiService), 'getChangeRequest').mockReturnValueOnce(slowRead);
 		const rows = host.querySelectorAll<HTMLTableRowElement>('.cr-list__row');
-		rows[1].click(); // CR-2
+		const secondRequest = rows[1].querySelector('button');
+		expect(secondRequest.getAttribute('aria-label')).toContain('CR-2');
+		secondRequest.click();
 		fixture.detectChanges();
+		expect(secondRequest.getAttribute('aria-current')).toBe('true');
+		expect(rows[0].querySelector('button').hasAttribute('aria-current')).toBe(false);
+		expect(document.activeElement).toBe(host.querySelector('.review-panel'));
 		expect(host.querySelector('.cr-detail__loading')).not.toBeNull();
 		expect(host.querySelector('.cr-detail__header')).toBeNull();
 
@@ -133,7 +141,7 @@ describe('CrDetailComponent', () => {
 		await slowRead;
 		fixture.detectChanges();
 		expect(host.querySelector('.cr-detail h2').textContent).toBe(details['CR-3'].title);
-		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('DRAFT');
+		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('Draft');
 		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
 
 		rows[0].click(); // CR-1
@@ -172,19 +180,24 @@ describe('CrDetailComponent', () => {
 		await fixture.componentInstance.reject();
 		fixture.detectChanges();
 		expect(button.disabled).toBe(true);
-		expect(host.querySelector('.cr-actions__reason-error').textContent).toContain('Please enter a reason');
+		const reasonError = host.querySelector('.cr-actions__reason-error');
+		expect(reasonError.textContent).toContain('Please enter a reason');
+		expect(input.getAttribute('aria-describedby')).toBe(reasonError.id);
+		expect(input.getAttribute('aria-invalid')).toBe('true');
 		expect(reject).not.toHaveBeenCalled();
 
 		input.value = '  Check the quantity.  ';
 		input.dispatchEvent(new Event('input'));
 		fixture.detectChanges();
 		expect(button.disabled).toBe(false);
+		expect(input.hasAttribute('aria-describedby')).toBe(false);
+		expect(input.hasAttribute('aria-invalid')).toBe(false);
 		const submit = jest.spyOn(fixture.componentInstance, 'reject');
 		button.click();
 		await submit.mock.results[0].value;
 		fixture.detectChanges();
 		expect(reject).toHaveBeenCalledWith(users.approver, 'CR-1', expect.any(String), 'Check the quantity.');
-		expect(host.querySelector('.cr-status').textContent).toBe('REJECTED');
+		expect(host.querySelector('.cr-status').textContent).toBe('Rejected');
 		expect(host.querySelector('.cr-timeline__note').textContent).toBe('Check the quantity.');
 		expect(host.querySelector('.cr-actions__reject')).toBeNull();
 	});
@@ -212,7 +225,7 @@ describe('CrDetailComponent', () => {
 		const decision = component.detail.audit.filter((entry) => entry.action === action.toUpperCase());
 		expect(decision).toHaveLength(1);
 		expect(decision[0].byUserId).toBe(users.approver.id);
-		expect(host.querySelector('.cr-status').textContent).toBe(action === 'approve' ? 'APPROVED' : 'REJECTED');
+		expect(host.querySelector('.cr-status').textContent).toBe(action === 'approve' ? 'Approved' : 'Rejected');
 		expect(host.querySelector('.cr-actions [role="status"]')).toBeNull();
 	});
 
@@ -236,7 +249,7 @@ describe('CrDetailComponent', () => {
 		await refresh.mock.results[0].value;
 		fixture.detectChanges();
 		expect(host.querySelector('.cr-actions__error').textContent).toContain('Network error');
-		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('APPROVED');
+		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('Approved');
 		expect(host.querySelector<HTMLButtonElement>('.cr-actions__approve').disabled).toBe(true);
 		expect(detail.detail.audit.filter((entry) => entry.action === 'APPROVE')).toHaveLength(1);
 		expect(filter.value).toBe('PENDING_APPROVAL');
@@ -262,7 +275,7 @@ describe('CrDetailComponent', () => {
 		expect(host.querySelector<HTMLButtonElement>('.cr-actions__reject-btn').disabled).toBe(false);
 		await component.reject();
 		fixture.detectChanges();
-		expect(host.querySelector('.cr-status').textContent).toBe('REJECTED');
+		expect(host.querySelector('.cr-status').textContent).toBe('Rejected');
 		expect(host.querySelector('.cr-actions__error')).toBeNull();
 		expect(reject).toHaveBeenCalledTimes(2);
 	});
@@ -286,7 +299,7 @@ describe('CrDetailComponent', () => {
 		host.querySelector<HTMLButtonElement>('.cr-detail__error button').click();
 		await reload.mock.results[0].value;
 		fixture.detectChanges();
-		expect(host.querySelector('.cr-status').textContent).toBe('APPROVED');
+		expect(host.querySelector('.cr-status').textContent).toBe('Approved');
 		expect(approve).toHaveBeenCalledTimes(1);
 	});
 
@@ -346,7 +359,7 @@ describe('CrDetailComponent', () => {
 		await submitting;
 		fixture.detectChanges();
 		expect(host.querySelector('.cr-detail h2').textContent).toBe(details['CR-9'].title);
-		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('PENDING_APPROVAL');
+		expect(host.querySelector('.cr-detail .cr-status').textContent).toBe('Pending approval');
 		expect(host.querySelector('.cr-list__row').textContent).toContain('CR-9');
 		expect(host.querySelector('.cr-actions__error')).toBeNull();
 	});

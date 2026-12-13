@@ -1,42 +1,45 @@
-<section class="cr-list">
+<section class="cr-list" aria-labelledby="request-list-title">
 	<header class="cr-list__header">
-		<h2>Change Requests</h2>
+		<h2 id="request-list-title">Change requests</h2>
 		<label>
 			Status
 			<select #filter class="cr-list__filter" [value]="statusFilter" (change)="onFilterChange(filter.value)">
-				<option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
+				<option *ngFor="let s of statuses" [value]="s">{{ s | reviewLabel }}</option>
 			</select>
 		</label>
 	</header>
 
-	<p *ngIf="state.status === 'loading'" class="cr-list__loading" role="status">Loading change requests…</p>
+	<p *ngIf="state.status === 'loading'" class="cr-list__loading notice" role="status">Loading change requests…</p>
 
 	<div *ngIf="state.status === 'error'" class="cr-list__error" role="alert">
 		<p>Couldn't load change requests: {{ state.error }}</p>
 		<button type="button" (click)="load()">Retry</button>
 	</div>
 
-	<p *ngIf="state.status === 'empty'" class="cr-list__empty">No change requests to show.</p>
+	<p *ngIf="state.status === 'empty'" class="cr-list__empty notice" role="status">No change requests to show.</p>
 
 	<ng-container *ngIf="state.status === 'loaded' && visibleRows as rows">
-		<table *ngIf="rows.length" class="cr-list__table">
+		<table *ngIf="rows.length" class="cr-list__table" aria-labelledby="request-list-title">
 			<thead>
 				<tr>
-					<th>ID</th>
-					<th>Title</th>
-					<th>Status</th>
-					<th>Delta</th>
+					<th scope="col">ID</th>
+					<th scope="col">Title</th>
+					<th scope="col">Status</th>
+					<th scope="col" class="amount">Delta</th>
 				</tr>
 			</thead>
 			<tbody>
-				<tr *ngFor="let cr of rows" class="cr-list__row" (click)="select.emit(cr.id)">
-					<td>{{ cr.id }}</td>
+				<tr *ngFor="let cr of rows" class="cr-list__row" [class.is-selected]="cr.id === selectedId" (click)="select.emit(cr.id)">
+					<td>
+						<button type="button" class="request-link" [attr.aria-label]="'Review ' + cr.id + ', ' + cr.title"
+							[attr.aria-current]="cr.id === selectedId ? 'true' : null">{{ cr.id }}</button>
+					</td>
 					<td>{{ cr.title }}</td>
-					<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status }}</span></td>
-					<td>{{ cr.delta }}</td>
+					<td><span class="cr-status" [attr.data-status]="cr.status">{{ cr.status | reviewLabel }}</span></td>
+					<td class="amount">{{ formatMoney(cr.delta, cr.currency) }}</td>
 				</tr>
 			</tbody>
 		</table>
-		<p *ngIf="rows.length === 0" class="cr-list__filtered-empty" role="status">No change requests match the selected status.</p>
+		<p *ngIf="rows.length === 0" class="cr-list__filtered-empty notice" role="status">No change requests match the selected status.</p>
 	</ng-container>
 </section>
